@@ -1,61 +1,68 @@
-import React from 'react';
-import axios from 'axios';
-import { useAuthStore } from '../../store';
-import { api, API_URL } from '../../services/api';
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { useState, type FC, type FormEvent } from "react";
+import { Spinner } from "../../components";
+import { useAuthStore } from "../../store";
+import { useRouter } from "../../context";
+import { api } from "../../services/api";
 
+export const LoginPage: FC = () => {
+  const [isLogin, setIsLogin] = useState(true);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const { login } = useAuthStore();
+  const { navigate } = useRouter()!;
 
-export const LoginPage: React.FC = () => {
-  const [email, setEmail] = React.useState('');
-  const [password, setPassword] = React.useState('');
-  const [error, setError] = React.useState('');
-  const [isRegister, setIsRegister] = React.useState(false);
-  const [name, setName] = React.useState('');
-  const login = useAuthStore((state) => state.login);
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    setIsLoading(true);
+    const url = isLogin ? '/auth/login' : '/auth/register';
+    const payload = isLogin ? { email, password } : { name, email, password };
     try {
-      const url = isRegister ? '/auth/register' : '/auth/login';
-      const payload = isRegister ? { name, email, password } : { email, password };
-      // Use raw axios here since we don't have a token yet for the interceptor
-      const { data } = await axios.post(`${API_URL}${url}`, payload);
-      // After getting a token, use the intercepted 'api' instance
-      const userResponse = await api.get('/auth/me', { headers: { Authorization: `Bearer ${data.token}` } });
-      login(data.token, userResponse.data);
-    } catch (err) {
-      setError((err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'An error occurred');
+      const { data } = await api.post(url, payload);
+
+      login(data.token, data.name);
+      navigate('/');
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'An error occurred. Please try again.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <div className="w-full max-w-md p-8 space-y-6 bg-white rounded-xl shadow-2xl">
-        <h2 className="text-3xl font-bold text-center text-gray-800">{isRegister ? 'Create Account' : 'Sign In'}</h2>
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {isRegister && (
-            <div>
-              <label className="text-sm font-bold text-gray-600 block">Name</label>
-              <input type="text" value={name} onChange={e => setName(e.target.value)} required className="w-full p-3 mt-1 text-gray-800 bg-gray-100 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" />
+    <div className="flex items-center justify-center min-h-screen bg-gray-100 font-sans">
+      <div className="w-full max-w-md p-8 bg-white rounded-xl shadow-2xl">
+        <h2 className="text-4xl font-bold text-center text-blue-600 mb-8">
+          {isLogin ? 'Welcome Back!' : 'Create Account'}
+        </h2>
+        {error && <div className="p-3 mb-4 text-red-800 bg-red-100 border border-red-300 rounded-lg">{error}</div>}
+        <form onSubmit={handleSubmit}>
+          {!isLogin && (
+            <div className="mb-4">
+              <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="name">Name</label>
+              <input type="text" id="name" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" required />
             </div>
           )}
-          <div>
-            <label className="text-sm font-bold text-gray-600 block">Email</label>
-            <input type="email" value={email} onChange={e => setEmail(e.target.value)} required className="w-full p-3 mt-1 text-gray-800 bg-gray-100 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <div className="mb-4">
+            <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="email">Email Address</label>
+            <input type="email" id="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" required />
           </div>
-          <div>
-            <label className="text-sm font-bold text-gray-600 block">Password</label>
-            <input type="password" value={password} onChange={e => setPassword(e.target.value)} required className="w-full p-3 mt-1 text-gray-800 bg-gray-100 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <div className="mb-6">
+            <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="password">Password</label>
+            <input type="password" id="password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" required />
           </div>
-          {error && <p className="text-red-500 text-sm">{error}</p>}
-          <button type="submit" className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 rounded-md text-white font-semibold transition-colors">
-            {isRegister ? 'Register' : 'Login'}
+          <button type="submit" className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow-md transition-transform hover:scale-105 disabled:opacity-50" disabled={isLoading}>
+            {isLoading ? <Spinner /> : (isLogin ? 'Sign In' : 'Sign Up')}
           </button>
         </form>
-        <p className="text-sm text-center text-gray-500">
-          {isRegister ? 'Already have an account? ' : "Don't have an account? "}
-          <button onClick={() => { setIsRegister(!isRegister); setError('') }} className="font-medium text-blue-600 hover:underline">
-            {isRegister ? 'Sign In' : 'Sign Up'}
+        <p className="text-center text-gray-600 mt-6">
+          {isLogin ? "Don't have an account? " : 'Already have an account? '}
+          <button onClick={() => setIsLogin(!isLogin)} className="font-bold text-blue-600 hover:underline">
+            {isLogin ? 'Sign Up' : 'Sign In'}
           </button>
         </p>
       </div>

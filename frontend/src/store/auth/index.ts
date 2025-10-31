@@ -1,19 +1,44 @@
-import { create } from 'zustand';
-import type { AuthState } from '../../types';
-
-
+import { create } from "zustand";
+import type { AuthState } from "../../types";
 
 export const useAuthStore = create<AuthState>((set) => ({
-  token: localStorage.getItem('vyapar-token'),
+  token: null,
   user: null,
-  isAuthenticated: !!localStorage.getItem('vyapar-token'),
+  isAuthenticated: false,
+
   login: (token, user) => {
-    localStorage.setItem('vyapar-token', token);
+    localStorage.setItem("token", token);
+    localStorage.setItem("user", JSON.stringify(user));
     set({ token, user, isAuthenticated: true });
   },
+
   logout: () => {
-    localStorage.removeItem('vyapar-token');
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
     set({ token: null, user: null, isAuthenticated: false });
   },
-  setUser: (user) => set({ user }),
+
+  initialize: () => {
+    try {
+      const token = localStorage.getItem("token");
+      const storedUser = localStorage.getItem("user");
+
+      if (!token || !storedUser) {
+        // nothing saved → logout state
+        set({ token: null, user: null, isAuthenticated: false });
+        return;
+      }
+
+      // Ensure JSON is valid
+      const parsedUser = JSON.parse(storedUser);
+
+      set({ token, user: parsedUser, isAuthenticated: true });
+    } catch (err) {
+      console.error("Failed to initialize auth store:", err);
+      // Clear corrupted data and log the user out
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      set({ token: null, user: null, isAuthenticated: false });
+    }
+  },
 }));

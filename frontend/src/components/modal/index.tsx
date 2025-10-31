@@ -10,7 +10,7 @@ interface ModalProps {
 export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }) => {
   if (!isOpen) return null;
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-30 z-50 flex justify-center items-center p-4 transition-opacity">
+    <div className="fixed inset-0 backdrop-blur-xs z-50 flex justify-center items-center p-4 transition-opacity">
       <div className="bg-white rounded-xl shadow-2xl p-6 w-full max-w-md m-4">
         <div className="flex justify-between items-center mb-4 pb-3 border-b border-gray-200">
           <h3 className="text-xl font-semibold text-gray-800">{title}</h3>
