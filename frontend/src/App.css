@@ -5,3 +5,41 @@ body {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
 }
+
+
+@media print {
+  /* Hide everything on the page by default */
+  body * {
+    visibility: hidden;
+  }
+
+  /* Make the report page container and its contents visible */
+  .reports-page-container, .reports-page-container * {
+    visibility: visible;
+  }
+
+  /* Hide elements specifically marked not for printing */
+  .print-hide, .print-hide * {
+    visibility: hidden;
+    height: 0;
+    overflow: hidden;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Show the print-only title */
+  .print-only-title, .print-only-title * {
+    visibility: visible;
+    display: block !important;
+  }
+
+  /* Position the report at the top of the page */
+  .report-container {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}

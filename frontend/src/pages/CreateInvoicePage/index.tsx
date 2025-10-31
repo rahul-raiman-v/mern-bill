@@ -1,50 +1,69 @@
-import React from "react";
-import type { InvoiceItem, Product } from "../../types";
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { useEffect, useState, type FC, type FormEvent } from "react";
+import toast from "react-hot-toast";
+import { ProductSelectionModal } from "../../components";
+import { InvoicePreviewModal } from "../../components/InvoicePreviewModal";
 import { api } from "../../services/api";
+import type { Customer, Invoice, InvoiceItem, Product } from "../../types";
+import { useRouter } from "../../context";
 
-export const CreateInvoicePage: React.FC = () => {
-  const [customerName, setCustomerName] = React.useState('');
-  const [items, setItems] = React.useState<Partial<InvoiceItem>[]>([{ productId: '', quantity: 1 }]);
-  const [products, setProducts] = React.useState<Product[]>([]);
-  const [taxRate, setTaxRate] = React.useState(0);
-  const [error, setError] = React.useState('');
-  const [isLoading, setIsLoading] = React.useState(false);
+export const CreateInvoicePage: FC = () => {
+  const { navigate } = useRouter()!;
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  console.log("Selected Customer ID:", selectedCustomerId);
+  const [items, setItems] = useState<Partial<InvoiceItem>[]>([
+    // Start with an empty list
+  ]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [taxRate, setTaxRate] = useState(0);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  
+  // State for the preview modal
+  const [createdInvoice, setCreatedInvoice] = useState<Invoice | null>(null);
+  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
 
-  React.useEffect(() => {
-    const fetchProducts = async () => {
+
+  useEffect(() => {
+    const fetchInitialData = async () => {
       try {
-        const { data } = await api.get<Product[]>('/products');
-        setProducts(data);
-      } catch (error) {
-        console.error("Failed to fetch products for invoice form", error);
-        setError("Could not load products. Please check the connection.");
-      }
+        // Fetch both products and customers in parallel
+        const [productsRes, customersRes] = await Promise.all([
+          api.get<Product[]>('/products'),
+          api.get<Customer[]>('/customers')
+        ]);
+        setProducts(productsRes?.data);
+        setCustomers(customersRes.data);
+      } catch (error) { console.error("Failed to fetch initial data for invoice form", error); }
     };
-    fetchProducts();
+    fetchInitialData();
   }, []);
 
-  const handleItemChange = (index: number, field: keyof InvoiceItem, value: any) => {
+  const handleQuantityChange = (index: number, value: string) => {
     const newItems = [...items];
-    const currentItem = { ...newItems[index] };
-    
-    if(field === 'quantity') {
-      currentItem.quantity = parseInt(value) || 1;
-    } else {
-      currentItem.productId = value;
-    }
-
-    newItems[index] = currentItem;
+    newItems[index].quantity = Number.parseInt(value) || 1;
     setItems(newItems);
   };
+  
+  const handleProductSelect = (product: Product) => {
+    const existingItemIndex = items.findIndex((item) => item.productId === product._id);
+    
+    if (existingItemIndex > -1) {
+      const newItems = [...items];
+      newItems[existingItemIndex].quantity = (newItems[existingItemIndex].quantity || 0) + 1;
+      setItems(newItems);
+    } else {
+      setItems([...items, { productId: product._id, quantity: 1, price: product.price }]);
+    }
+  };
 
-  const addItem = () => setItems([...items, { productId: '', quantity: 1 }]);
   const removeItem = (index: number) => setItems(items.filter((_, i) => i !== index));
 
   const calculateTotals = () => {
     const subTotal = items.reduce((acc, item) => {
-      const product = products.find(p => p._id === item.productId);
-      const quantity = item.quantity || 0;
-      return acc + (product ? product.price * quantity : 0);
+      const product = products.find((p) => p._id === item.productId);
+      return acc + (product ? product.price * (item.quantity || 0) : 0);
     }, 0);
     const totalTax = subTotal * (taxRate / 100);
     const grandTotal = subTotal + totalTax;
@@ -53,69 +72,185 @@ export const CreateInvoicePage: React.FC = () => {
 
   const { subTotal, totalTax, grandTotal } = calculateTotals();
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setError('');
+    setIsLoading(true);
+    if (items.length === 0) {
+      toast.error('Please add at least one item to the invoice.');
+      setIsLoading(false);
+      return;
+    }
+    if (!selectedCustomerId) {
+      toast.error('Please select a customer.');
+      setIsLoading(false);
+      return;
+    }
     if (items.some(i => !i.productId || (i.quantity || 0) <= 0)) {
-      setError('Please select a product for all items and ensure quantity is positive.');
+      toast.error('Please select a product for all items and ensure quantity is positive.');
+      setIsLoading(false);
       return;
     }
     
-    // Create the final list of items with price at time of sale
-    const invoiceItems = items.map(item => {
-        const product = products.find(p => p._id === item.productId);
+    const finalizedItems = items.map((item) => {
+        const product = products.find((p) => p._id === item.productId);
         return {
-            productId: item.productId,
-            quantity: item.quantity,
-            price: product ? product.price : 0
+            productId: item.productId!,
+            quantity: item.quantity!,
+            price: product!.price
         };
     });
 
-    setIsLoading(true);
     try {
-      await api.post('/invoices', { customerName, items: invoiceItems, taxRate });
-      window.location.hash = '#/invoices';
+      // The backend should create the invoice and return the complete invoice object
+      const { data: newInvoice } = await api.post<Invoice>('/invoices', { 
+        customerId: selectedCustomerId, 
+        items: finalizedItems, 
+        taxRate, 
+        status: 'Unpaid',
+        subTotal, // Send calculated totals
+        totalTax,
+        grandTotal
+      });
+      
+      // Set the created invoice and open the preview modal
+      setCreatedInvoice(newInvoice);
+      setIsPreviewModalOpen(true);
+      
+      // Clear the form
+      setSelectedCustomerId('');
+      setItems([]);
+      setTaxRate(0);
+
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to create invoice. Please check server connection.');
+      toast.error(err.response?.data?.message || 'Failed to create invoice.');
     } finally {
-        setIsLoading(false);
+      setIsLoading(false);
     }
   };
+
+  const closePreviewModal = () => {
+    setIsPreviewModalOpen(false);
+    setCreatedInvoice(null);
+    // After closing preview, navigate to invoices list
+    navigate('/invoices');
+  }
 
   return (
     <div className="p-8">
       <h1 className="text-4xl font-bold text-gray-800 mb-6">Create New Invoice</h1>
-      <form onSubmit={handleSubmit} className="bg-white p-6 rounded-xl shadow-lg space-y-6">
-        <div>
-          <label className="text-sm font-bold text-gray-600 block mb-2">Customer Name</label>
-          <input type="text" value={customerName} onChange={e => setCustomerName(e.target.value)} className="w-full md:w-1/2 p-2 text-gray-800 bg-gray-100 border border-gray-300 rounded-md" required />
-        </div>
-        <div className="space-y-3">
-          <h3 className="text-lg font-semibold text-gray-800">Items</h3>
-          {items.map((item, index) => (
-            <div key={index} className="flex items-center space-x-3 p-3 bg-gray-50 border border-gray-200 rounded-md">
-              <select value={item.productId} onChange={e => handleItemChange(index, 'productId', e.target.value)} className="flex-grow p-2 text-gray-800 bg-gray-100 border border-gray-300 rounded-md">
-                <option value="">Select a product</option>
-                {products.map(p => <option key={p._id} value={p._id}>{p.name} (${p.price}) - Stock: {p.stockQuantity}</option>)}
-              </select>
-              <input type="number" min="1" value={item.quantity || 1} onChange={e => handleItemChange(index, 'quantity', e.target.value)} className="w-24 p-2 text-gray-800 bg-gray-100 border border-gray-300 rounded-md" />
-              <button type="button" onClick={() => removeItem(index)} className="text-red-500 hover:text-red-400 font-bold px-2">X</button>
-            </div>
-          ))}
-          <button type="button" onClick={addItem} className="text-blue-600 hover:underline text-sm font-semibold">+ Add Item</button>
-        </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 items-end border-t border-gray-200 pt-4">
-          <div>
-            <label className="text-sm font-bold text-gray-600 block mb-2">Tax Rate (%)</label>
-            <input type="number" min="0" value={taxRate} onChange={e => setTaxRate(parseFloat(e.target.value) || 0)} className="w-full p-2 text-gray-800 bg-gray-100 border border-gray-300 rounded-md" />
+      
+      <form onSubmit={handleSubmit} className="grid grid-cols-3 gap-8">
+        {/* Left Column: Items */}
+        <div className="col-span-2 bg-white p-6 rounded-xl shadow-lg">
+          <h2 className="text-xl font-semibold text-gray-700 mb-4">Invoice Items</h2>
+          
+          <div className="space-y-3 mb-4">
+            {items.map((item, index) => {
+              const product = products.find(p => p._id === item.productId);
+              if (!product) return null;
+              return (
+                <div key={index} className="flex items-center gap-4 p-3 bg-gray-50 rounded-lg">
+                  <img 
+                    src={product.imageUrl || 'https://placehold.co/40x40/e2e8f0/334155?text=Img'} 
+                    alt={product.name} 
+                    className="w-10 h-10 rounded-md object-cover"
+                    onError={(e) => (e.currentTarget.src = 'https://placehold.co/40x40/e2e8f0/334155?text=Err')}
+                  />
+                  <span className="flex-1 font-medium text-gray-800">{product.name}</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={item.quantity}
+                    onChange={(e) => handleQuantityChange(index, e.target.value)}
+                    className="w-20 px-3 py-1 bg-white border border-gray-300 rounded-md text-center"
+                  />
+                  <span className="w-20 text-right text-gray-600">&#8377;{(product.price * (item.quantity || 0)).toFixed(2)}</span>
+                  <button type="button" onClick={() => removeItem(index)} className="text-red-500 hover:text-red-700 font-bold">&times;</button>
+                </div>
+              );
+            })}
           </div>
-          <div className="text-right text-gray-600"><p>Subtotal:</p><p>Tax:</p><p className="font-bold text-gray-800 text-lg">Grand Total:</p></div>
-          <div className="text-right text-gray-800"><p>${subTotal.toFixed(2)}</p><p>${totalTax.toFixed(2)}</p><p className="font-bold text-lg">${grandTotal.toFixed(2)}</p></div>
+
+          <button
+            type="button"
+            onClick={() => setIsProductModalOpen(true)}
+            className="w-full py-3 border-2 border-dashed border-blue-400 text-blue-500 rounded-lg hover:bg-blue-50 transition-colors"
+          >
+            + Add Product from Inventory
+          </button>
         </div>
-        {error && <p className="text-red-500 text-sm text-center">{error}</p>}
-        <div className="pt-4 flex justify-end"><button type="submit" className="py-2 px-6 bg-green-500 hover:bg-green-600 rounded-lg text-white font-semibold shadow-md">Create Invoice</button></div>
+
+        {/* Right Column: Details & Summary */}
+        <div className="col-span-1 space-y-6">
+          <div className="bg-white p-6 rounded-xl shadow-lg">
+            <h2 className="text-xl font-semibold text-gray-700 mb-4">Customer</h2>
+            <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="customer-select">Select Customer</label>
+            <select
+              id="customer-select"
+              value={selectedCustomerId}
+              onChange={(e) => setSelectedCustomerId(e.target.value)}
+              className="w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              required
+            >
+              <option value="" disabled>-- Choose a customer --</option>
+              {customers.map(customer => (
+                <option key={customer._id} value={customer._id}>{customer.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="bg-white p-6 rounded-xl shadow-lg">
+            <h2 className="text-xl font-semibold text-gray-700 mb-4">Summary</h2>
+            <div className="space-y-2">
+              <div className="flex justify-between">
+                <span className="text-gray-600">Subtotal</span>
+                <span className="font-medium text-gray-800">&#8377;{subTotal.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-gray-600">Tax (%)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={taxRate}
+                  onChange={(e) => setTaxRate(Number.parseFloat(e.target.value) || 0)}
+                  className="w-20 px-3 py-1 bg-gray-50 border border-gray-300 rounded-md text-right"
+                />
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-600">Tax Amount</span>
+                <span className="font-medium text-gray-800">&#8377;{totalTax.toFixed(2)}</span>
+              </div>
+              <div className="border-t border-gray-200 mt-3 pt-3">
+                <div className="flex justify-between text-xl font-bold">
+                  <span className="text-gray-800">Total</span>
+                  <span className="text-blue-600">&#8377;{grandTotal.toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          <button 
+            type="submit" 
+            className="w-full py-3 px-4 bg-green-500 hover:bg-green-600 text-white font-bold rounded-lg shadow-md transition-transform hover:scale-105 disabled:opacity-50"
+            disabled={isLoading}
+          >
+            {isLoading ? 'Saving...' : 'Save & Preview Invoice'}
+          </button>
+        </div>
       </form>
+      
+      <ProductSelectionModal
+        isOpen={isProductModalOpen}
+        onClose={() => setIsProductModalOpen(false)}
+        products={products}
+        onProductSelect={handleProductSelect}
+      />
+
+      <InvoicePreviewModal
+        isOpen={isPreviewModalOpen}
+        onClose={closePreviewModal}
+        invoice={createdInvoice}
+      />
     </div>
   );
-}
-
+};
